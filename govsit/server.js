@@ -24,7 +24,7 @@ const users = [
     id: 1,
     username: "harish",
     password: "1234",
-    eligibleCourses: ["java", "ml"]
+    eligibleCourses: ["java", "javascript","android","django","html","python","react","sql",]
   }
 ];
 
