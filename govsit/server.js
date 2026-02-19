@@ -13,6 +13,10 @@ app.use(express.static(path.join(__dirname, "public")));
 
 const PORT = 4000;
 const SECRET = "gov-secret-key";
+const COURSE_SITE_URL = "http://127.0.0.1:5501/couressit/index.html";
+
+// Short-lived one-time tickets used to open the course site.
+const courseTickets = new Map();
 
 // Fake users database
 const users = [
@@ -51,6 +55,98 @@ app.post("/login", (req, res) => {
     token,
     eligibleCourses: user.eligibleCourses
   });
+});
+
+/* =========================
+   COURSE REDIRECT APIs
+========================= */
+app.post("/course-access", (req, res) => {
+  const authHeader = req.headers.authorization || "";
+  const token = authHeader.startsWith("Bearer ")
+    ? authHeader.slice(7)
+    : null;
+
+  if (!token) {
+    return res.status(401).json({ message: "Missing token" });
+  }
+
+  const { courseName } = req.body || {};
+
+  if (!courseName) {
+    return res.status(400).json({ message: "Course name is required" });
+  }
+
+  try {
+    const payload = jwt.verify(token, SECRET);
+
+    if (!payload.eligibleCourses?.includes(courseName)) {
+      return res.status(403).json({ message: "Course not allowed" });
+    }
+
+    const ticket = jwt.sign(
+      {
+        userId: payload.id,
+        courseName
+      },
+      SECRET,
+      { expiresIn: "30s" }
+    );
+
+    courseTickets.set(ticket, {
+      used: false,
+      expiresAt: Date.now() + 30 * 1000
+    });
+
+    res.json({ launchUrl: `http://localhost:${PORT}/launch-course?ticket=${encodeURIComponent(ticket)}` });
+  } catch (error) {
+    return res.status(401).json({ message: "Invalid or expired token" });
+  }
+});
+
+app.get("/launch-course", (req, res) => {
+  const { ticket } = req.query;
+
+  if (!ticket) {
+    return res.status(400).send("Invalid access link");
+  }
+
+  const record = courseTickets.get(ticket);
+  if (!record) {
+    return res.status(403).send("Access denied");
+  }
+
+  if (record.used || Date.now() > record.expiresAt) {
+    courseTickets.delete(ticket);
+    return res.status(403).send("This link is expired or already used");
+  }
+
+  record.used = true;
+  setTimeout(() => {
+    courseTickets.delete(ticket);
+  }, 60 * 1000);
+
+  const safeCourseUrl = COURSE_SITE_URL.replace(/"/g, "&quot;");
+
+  return res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Course Player</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0f172a; }
+    iframe { width: 100%; height: 100%; border: 0; }
+  </style>
+</head>
+<body>
+  <iframe
+    src="${safeCourseUrl}"
+    sandbox="allow-forms allow-pointer-lock allow-popups allow-top-navigation-by-user-activation"
+    referrerpolicy="no-referrer"
+    allowfullscreen
+  ></iframe>
+</body>
+</html>`);
 });
 
 /* =========================

@@ -96,10 +96,38 @@ document.addEventListener("DOMContentLoaded", function () {
 // ===============================
 // WATCH COURSE
 // ===============================
-function watchCourse(courseName) {
-  window.location.href = "http://127.0.0.1:5501/couressit/index.html";
-}
+async function watchCourse(courseName) {
+  const token = localStorage.getItem("govToken");
 
+  if (!token) {
+    alert("Please login first.");
+    window.location.href = "login.html";
+    return;
+  }
+
+  try {
+    const response = await fetch("http://localhost:4000/course-access", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ courseName })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      alert(data.message || "Unable to open course right now.");
+      return;
+    }
+
+    window.location.href = data.launchUrl;
+  } catch (error) {
+    console.error("Course launch error:", error);
+    alert("Server error while opening course.");
+  }
+}
 
 
 // ===============================
